@@ -1,203 +1,19 @@
-; findLabels.il -- 3.60
-; Comments only: design-specific example names are replaced by general
-; names (blk_gen, bitcell, BUSA, ...). No change in behavior.
-; 3.59:
-; L2S CURRENT TO BOTTOM: when the schematic of the layout cell the label
-; was saved in (e.g. blk_in) is below the searched cell but has no net with
-; that name, the label does not match the schematic: the CIW says so at
-; once ("not a net in schematic blk_in ... check the label") and the slow
-; search of every cell by name is skipped. Hint: up to flHintMax schematic
-; cells below that do have the net (each cell checked once), e.g. blk_grp.
-; Nothing is probed for it. Search by name everywhere is kept only when
-; that cell is not below the searched cell at all.
-; 3.58:
-; Highlight colors: inside a group the color names are tried in the
-; listed order, so a dark pink (magenta) is chosen before a light pink
-; (pink) whatever their layer order (y1 pink, y2 magenta).
-; 3.57:
-; Highlight colors: one color per group of flColorOrder first (pink,
-; orange, yellow, green, blue, purple, white), then the other colors. A
-; second pink (light pink) no longer comes before orange.
-; 3.56:
-; CURRENT keeps the net connection guide at this level only: instances
-; placed directly in the edit cell. Pins of cells inside a bundle
-; (bitcell in bitcellx2) and endpoints whose instance-name label is in a
-; lower cell are not marked; the CIW says to use CURRENT TO BOTTOM.
-; CURRENT TO BOTTOM is unchanged.
-; S2L: pass-through cells (netcon, wire_ models) are no longer endpoints;
-; they have no layout (no "use CURRENT TO BOTTOM" note for them).
-; 3.55:
-; An endpoint on a cell made of devices only (no sub-cell schematics, e.g.
-; bitcell) is no longer dropped when its layout is not entered: it stays
-; at its level and its pin is found by cell name (both modes).
-; CURRENT: a block placed directly in the edit cell whose layout has the
-; pin label at its top level is marked there too (flCurrentBlockPins);
-; other blocks are skipped with "use CURRENT TO BOTTOM" as before.
-; CURRENT TO BOTTOM: an endpoint with no instance-name label whose cell is
-; not placed in the cell chosen by labels (e.g. arr_unit1, which holds
-; only the P2 and P0q labels) is looked up by cell name in the layout of
-; the saved schematic cell around it (blk_arr).
-; 3.54:
-; Pin labels are read on every text layer whose name ends with TXT
-; (M2TXT, M3TXT, TMTXT, ...), not only ITXT and M1TXT
-; (flTerminalLabelSuffix). Instance-name labels are unchanged.
-; Endpoint with no instance-name label, marked by cell name: placements in
-; mosaics and units inside a bundle count too, and a bundle may be named
-; <cell>x<N> (bitcellx2) as well as <cell>_x<N>. With several placements
-; the pins are marked only when every schematic instance of that cell in
-; the block is on this net with this pin and the counts match (e.g. 16
-; bitcell on a bit line); otherwise nothing is marked and one CIW line
-; gives the counts. The CIW also says why an endpoint was not marked
-; (cell not placed here, pin label not found).
-; L2S: every cell whose name starts with wire_ is a pass-through cell
-; (flNetconPrefixes): N1 <-> N2 when it has them, else its two terminals.
-; 3.53:
-; CIW and popup show the search mode as mode=CURRENT or
-; mode=CURRENT TO BOTTOM: save lines and result lines of findSchLay() and
-; findLaySch(), and the first line of the summary window.
-; 3.52:
-; Smaller marks: donut outer radius 0.8 (inner 0.4); candidate box + X
-; half size 0.4 (flCandidateHalf, a quarter of before). Block outline
-; boxes are unchanged.
-; Endpoint whose pin is not found and that is not a placed block here
-; (e.g. a nand drawn flat with nch/pch, no A/B labels): no pin is guessed;
-; its instance-name label (I12) is marked and a warning names the pin.
-; "Use CURRENT TO BOTTOM" is kept only for a real block instance (layout
-; cell with the schematic cell name or a name variant, not a PCell).
-; 3.51:
-; PCell labels: the small terminal texts inside PCells (D, S, G of nch/pch)
-; are no longer taken as net or instance names (flSkipPCellLabels). A net
-; named D or S is found only on real labels. Terminal marks still use them.
-; MOS source/drain are swappable in layout (flSwapPins): a D or S terminal
-; of a PCell instance gets a box + X on both D and S, and the CIW says so.
-; CURRENT: when some pins were skipped because they are inside a block
-; (e.g. I12 nand2), the CIW names those blocks even if other pins were
-; marked (use CURRENT TO BOTTOM for them).
-; 3.50:
-; Smaller donuts (flDonutOuter 1.6, flDonutInner 0.4). Highlight colors in
-; the order of flColorOrder: pink, orange, yellow, green, blue, purple,
-; white, then the rest; also for schematic probes (KP_3). Colors are
-; matched by the display color names in each site's display.drf.
-; First mark color: the highlight layer whose display color is pink or
-; magenta comes first (see flColorOrder); flFirstLPP can force a layer.
-; Below the edit cell, mosaic elements and units inside a bundle get a
-; box + X again (easier to see). A block box shared by several bits
-; (Imain<0>..<7>) is drawn once.
-; Bundle cells: a layout cell named <cell>_x<N> (e.g. unit_io_x2) that holds
-; the cell directly stands for it (e.g. 8 unit_io placed as a 1x4 mosaic of
-; unit_io_x2). In the edit cell the bundle is selected; below it, every
-; inner unit_io gets a plain box (bit order is not known).
-; KP_3 on a layout instance or mosaic (e.g. unit_iox8): its cell name is
-; saved. In the schematic the instances of that cell (same name, or a name
-; variant for blocks) are found: in the searched cell they are selected
-; (other selections cleared); CURRENT TO BOTTOM also probes them below.
-; Instance target found by cell name: mosaics count too (e.g. unit_iox8
-; placed as a 1x8 mosaic). In the edit cell the mosaic is selected; below
-; it, every mosaic element gets a plain box (bit order is not known).
-; When a block is found this way, the layout selection is cleared first and
-; only the found blocks stay selected.
-; Clear key moved from KP_9 to the keypad dot: KP_Decimal (NumLock on) and
-; KP_Delete (NumLock off, same key).
-; Endpoint with no instance-name label: when exactly one layout instance
-; of its schematic cell (same name or name variant) is inside that block
-; and it has the pin label, the pin gets the donut. Otherwise no box: the
-; CIW names the cell, e.g. "Igrp (blk_grp) has no instance-name label in
-; /I0 - not marked"; the popup shows it only when nothing was marked.
-; Large blocks: block placement checks and block descents are cached, so a
-; net spread over a large block (e.g. a test-mode signal) no longer hangs.
-; Time limit flTimeoutSeconds (8 s): the pin guide (S2L) or the schematic
-; walk and trace (L2S) stops there; the marks found so far stay and the
-; popup says so. The whole search stops at twice that time (failed).
-; The CIW result line shows the time taken.
-; L2S BOTTOM: a target not in the searched cell is looked up below only in
-; the schematic of the layout cell the labels were saved in (blk_grp), and
-; traced from there; other cells by name only when that cell is not found.
-; wire_model (N1 <-> N2) is a pass-through cell like netcon / wire_couple.
-; Previous selections in a cellview no longer shown in a window are not
-; deselected (avoids GE-2106 warnings).
-; Name variants (blk_gen_xxx, xxx_blk_gen) are one candidate set; parts
-; placed inside another candidate (blk_gen_u01 in temp_blk_gen) are dropped.
-; A net label in the saved cell's layout replaces that cell's own terminal
-; marks; endpoints are looked up only inside the saved cell when found.
-; Cell names: same name, else blk_gen_xxx, else xxx_blk_gen (block cells),
-; for block layouts, the saved cell and instance targets.
-; Inside a block, a label with the net's inner name (SIGRD for top_SIGRD)
-; is marked instead of the terminals.
-; BOTTOM: endpoint instances are looked up in the layout of the schematic
-; cell the targets were saved in (blk_gen) first, so auto names (I59) of
-; other cells are not used. Net labels are still found everywhere.
-; Short CIW and popup: one line per problem, e.g.
-; "SIG_ERR: not in this cell (inside blk_gen, blk_reg). Use CURRENT TO
-; BOTTOM."; trace and skip details only with flVerbose=t.
-; L2S BOTTOM: a target found as a net in the searched cell is not searched
-; again by name in lower cells (only traced by connectivity).
-; Trace starts only at the searched cell (not at same-name nets found in
-; lower cells); UP only on the outside chain, never from a DOWN net.
-; L2S trace: the found net is followed under other names - netcon /
-; wire_couple (both modes); into block cells by pin bit and up to the
-; parent cell when entered by descend (CURRENT TO BOTTOM). CIW: NETCON,
-; DOWN, UP lines with the full path.
-; L2S follows pass-through cells (flNetconCells): netcon (any pair) and
-; wire_couple (N1 <-> N2 only); probed in the same color (CIW: NETCON a = b).
-; Instance target found by cell name: selected, no Edit Properties window;
-; the CIW shows Name, Library and Cell.
-; Block endpoints at the saved level are followed into the block even when
-; a block instance-name label (Iblk_gen) is in the layout: the label is
-; ignored. CURRENT: the block is not the edit cell -> NOT IN THIS CELL.
-; BOTTOM: the block's net label if present, else the inner terminals.
-; Instance target with no instance-name label: the layout instance of the
-; same cell is selected (Name, Library, Cell in the CIW); a block cell may
-; carry a suffix (blk_gen_temp).
-; BOTTOM: placements below the edit cell get a box + X instead.
-; CURRENT: a block endpoint whose pin is not in the edit cell is not marked
-; on its instance-name label; the popup says to use CURRENT TO BOTTOM.
-; Block = a cell whose schematic holds sub-cells with their own schematic.
-; Required-terminal guidance, regardless of routing connectivity.
-; KP_1 supports layout edit-in-place.
-; Schematic instance pins (red squares) are captured as their external nets.
-; CURRENT TO BOTTOM layout search also descends into simple mosaics.
-; Layout hierarchy is expanded only where a result can exist.
-; Endpoints without an instance-name label (blocks) are followed into the
-; block: its net label if present, otherwise the terminals of the devices
-; inside. A net label found in a block suppresses terminal marks in that
-; whole block, including blocks nested in it.
-; Block layout: same cell name first, else the share of block instance
-; names found as labels (flBlockMatchMin).
-; Endpoints in bus units: instance labels are followed into the unit
-; (same name or same base name, e.g. I25<7> -> I25<0>) down to the pin.
-; Duplicate instance-name labels are narrowed by the required pin label;
-; remaining instances are shown as CANDIDATE marks (box + X).
-; The popup reports target-level problems only; traversal notes stay in CIW.
-; Option cells (M?RES marker) and resistor PCells (P1RES) are used
-; symmetrically, so the donut goes on their instance-name label only.
-; Option ON/OFF is the presence of the matching MET layer inside the master;
-; it is compared with the schematic property r and mismatches are warned.
-; Highlight colors fall back to marker size when only one color is available.
-; An instance-name label inside a large cell (guard ring, well) and a small
-; cell is resolved to the cell that has the pin.
-; When an instance is identified but its pin position is not, the
-; instance-name label itself gets the donut (LABEL ONLY in CIW).
-; Mosaics (e.g. stacked resistors) are identified per element: the element
-; whose area holds the instance-name label is used.
-; The summary window is modeless and opens only for problems the marks
-; cannot show: nothing marked, an endpoint with no mark at all, an option
-; ON/OFF mismatch, or a failed search. A target that is not found at all
-; opens it only when the whole search marked nothing. Other warnings stay
-; in the CIW.
-; It closes by itself after flSummaryCloseSeconds.
-; An endpoint on a block that has no instance-name label in the layout is
-; followed into the block's schematic (both modes). The block's layout is
-; the cell with the same cell name, else the cell holding most of the block
-; schematic's instance names as labels (>= flBlockMatchMin). Below the
-; first level a block must be placed inside its parent block's layout, so
-; auto names (I0, I3, ...) of unrelated cells are never used. Blocks that
-; are not in the searched layout are skipped with a CIW note.
-; CURRENT marks only inside the edit cell: a block reached through the
-; schematic counts only when the edit cell itself is that block's layout.
-; CIW output is short by default; flVerbose=t prints the full trace.
-; flPrintLastReport() always has every line of the last run.
-; Temporary visuals only. Default bindkeys (KP_1/3/Decimal/2) are set at load;
-; set flSetBindKeys=nil before loading to keep your own.
+; Made by Peter Jeon
+; findLabels.il 3.69 - Device, Net & Label Finder (Virtuoso schematic/layout)
+;
+; Load:  load("<path>/findLabels.il")      (e.g. in .cdsinit)
+;
+; Keys:
+;   Keypad 1  select in schematic + press (save) -> press in layout (find)
+;   Keypad 3  select in layout + press (save) -> press in schematic (find)
+;   Keypad 2  mode: CURRENT (this cell) / CURRENT TO BOTTOM (all levels)
+;   Keypad .  clear Finder marks
+;
+; To use your own keys: search /KP in this file to find the hiSetBindKey
+; lines (KEY SETTINGS, end of file) and put ; in front of them.
+;
+; Settings are the "fl... =" lines below. flVerbose=t prints every step;
+; flPrintLastReport() shows the last search again.
 
 unless(boundp('flHilightRecords) flHilightRecords=nil)
 unless(boundp('flProbeRecords) flProbeRecords=nil)
@@ -205,11 +21,18 @@ unless(boundp('flSelectionRecords) flSelectionRecords=nil)
 unless(boundp('flSummaryBox) flSummaryBox=nil)
 unless(boundp('flSummarySerial) flSummarySerial=0)
 unless(boundp('flSummaryOpen) flSummaryOpen=nil)
+unless(boundp('flModeBox) flModeBox=nil)
+unless(boundp('flModeSerial) flModeSerial=0)
+unless(boundp('flModeOpen) flModeOpen=nil)
 
 ; Block cells (schematic made of sub-cells), cached per load.
 flBlockCellCache=makeTable('flBlockCellCache nil)
+; Longest schematic name variants of layout cells, cached per search.
+flVariantCache=makeTable('flVariantCache nil)
+; Unit cell of each saved layout block (bundle), or 'none. Set at capture.
+flLayCellUnits=makeTable('flLayCellUnits nil)
 
-flVersion="3.60"
+flVersion="3.69"
 flBottomMode=nil
 flSchTargets=nil
 flLayTargets=nil
@@ -220,6 +43,9 @@ flLayCellTargets=nil
 flLastReport=nil
 
 flAutoZoom=t
+; L2S: also select what is found in the opened schematic cell (instance,
+; or the wires of a net). nil: probe only.
+flL2SSelect=t
 ; t: print every trace line (BLOCK, REQUIRED, DESCEND, counters).
 flVerbose=nil
 flShowWarningPopup=t
@@ -244,6 +70,9 @@ flCurrentBlockPins=t
 flSchDescendLimit=6
 ; Summary window closes by itself after this many seconds (0 = stays open).
 flSummaryCloseSeconds=5
+; Mode popup (Keypad 2) closes by itself after this many seconds
+; (0 = no popup, CIW line only).
+flModeCloseSeconds=1
 ; Time limit in seconds (0 = none). The pin guide (S2L) or the schematic
 ; walk and trace (L2S) stops here and the marks found so far stay; the whole
 ; search stops at twice this time.
@@ -894,10 +723,11 @@ procedure(flCaptureSch(cv)
 )
 
 procedure(flCaptureLay()
-    prog((r cell)
+    prog((r cell unit)
         flLayTargets=nil
         flLaySourceCell=nil
         flLayCellTargets=nil
+        flLayCellUnits=makeTable('flLayCellUnits nil)
 
         foreach(obj geGetSelSet()
             ; Instance or mosaic (a block): saved by its cell name.
@@ -906,6 +736,17 @@ procedure(flCaptureLay()
 
                 when(stringp(cell) && !member(cell flLayCellTargets)
                     flLayCellTargets=cons(cell flLayCellTargets)
+
+                    ; Bundle of one cell: that cell is searched by name.
+                    unit=car(errset(flLayoutUnit(flFigMaster(obj)) nil))
+                    flLayCellUnits[cell]=if(stringp(unit) then unit else 'none)
+
+                    when(stringp(unit)
+                        printf(
+                            "[L2S] cell %s = bundle of %s\n"
+                            cell unit
+                        )
+                    )
                 )
             )
 
@@ -966,11 +807,129 @@ procedure(flFigCellName(fig)
     )
 )
 
-; Schematic instance inst is of layout cell layCell: same cell name, or
-; for a block a name variant (blk_gen <- blk_gen_xxx, xxx_blk_gen).
-procedure(flSchCellMatch(inst layCell)
-    prog((cell n m)
-        cell=inst~>cellName
+; Layout master of an instance or mosaic.
+procedure(flFigMaster(fig)
+    prog((info r)
+        when(fig~>objType=="inst"
+            return(car(errset(fig~>master nil)))
+        )
+
+        info=flMosaicInfo(fig)
+        when(info
+            return(car(info))
+        )
+
+        r=errset(car(fig~>instanceList)~>master nil)
+        return(if(r then car(r) else nil))
+    )
+)
+
+; Unit cell of a layout block (bundle): every sub-instance (PCells such as
+; contacts aside) and every mosaic is of one cell X, and the block name
+; holds X at its start or end (a_blk_ecc_x2 holds a_blk_ecc, bitcellx2
+; holds bitcell). Otherwise nil.
+procedure(flLayoutUnit(master)
+    prog((layCell unit cell bad n m r)
+        unless(master return(nil))
+
+        layCell=car(errset(master~>cellName nil))
+        unless(stringp(layCell) return(nil))
+
+        r=errset(master~>instances nil)
+
+        foreach(inst if(r then car(r) else nil)
+            when(and(!bad inst~>objType=="inst")
+                unless(flPCellP(car(errset(inst~>master nil)))
+                    cell=car(errset(inst~>cellName nil))
+
+                    if(!unit then
+                        unit=cell
+                    else
+                        unless(cell==unit bad=t)
+                    )
+                )
+            )
+        )
+
+        r=errset(master~>mosaics nil)
+
+        foreach(mo if(r then car(r) else nil)
+            unless(bad
+                cell=flFigCellName(mo)
+
+                if(!unit then
+                    unit=cell
+                else
+                    unless(cell==unit bad=t)
+                )
+            )
+        )
+
+        when(bad || !stringp(unit) return(nil))
+
+        n=strlen(unit)
+        m=strlen(layCell)
+        unless(m>n return(nil))
+
+        unless(
+            or(
+                substring(layCell 1 n)==unit
+                substring(layCell m-n+1 n)==unit
+            )
+
+            return(nil)
+        )
+
+        return(unit)
+    )
+)
+
+; Lengths of the longest front and back name variants of layout cell
+; layCell that are schematic cells in lib: list(front back), 0 for none.
+; Front variants of a_blk_ecc_x2: a, a_blk, a_blk_ecc; back variants:
+; blk_ecc_x2, ecc_x2, x2. Cached per search.
+procedure(flVariantLengths(layCell lib)
+    prog((key cached m front back part)
+        key=strcat(lib "/" layCell)
+        cached=flVariantCache[key]
+        when(cached return(cached))
+
+        m=strlen(layCell)
+        front=0
+        back=0
+
+        for(i 2 m-1
+            when(substring(layCell i 1)=="_"
+                part=substring(layCell 1 i-1)
+                when(and(
+                        strlen(part)>front
+                        car(errset(ddGetObj(lib part "schematic") nil))
+                    )
+                    front=strlen(part)
+                )
+
+                part=substring(layCell i+1 m-i)
+                when(and(
+                        strlen(part)>back
+                        car(errset(ddGetObj(lib part "schematic") nil))
+                    )
+                    back=strlen(part)
+                )
+            )
+        )
+
+        cached=list(front back)
+        flVariantCache[key]=cached
+        return(cached)
+    )
+)
+
+; Schematic cell `cell` (library lib) is layout cell layCell: same name,
+; or the longest name variant (cell_xxx or xxx_cell) that is a schematic
+; cell in lib. A shorter variant is another cell: layout a_blk_ecc_x2 is
+; a_blk_ecc, not a_blk. Without lib any variant counts.
+procedure(flCellVariantP(cell layCell @optional lib)
+    prog((n m lengths)
         unless(stringp(cell) && stringp(layCell) return(nil))
         when(cell==layCell return(t))
 
@@ -978,12 +937,47 @@ procedure(flSchCellMatch(inst layCell)
         m=strlen(layCell)
         unless(m>n+1 return(nil))
 
-        unless(
-            or(
-                substring(layCell 1 n+1)==strcat(cell "_")
-                substring(layCell m-n n+1)==strcat("_" cell)
-            )
+        lengths=if(stringp(lib) then
+            flVariantLengths(layCell lib)
+        else
+            list(0 0)
+        )
 
+        when(and(
+                substring(layCell 1 n+1)==strcat(cell "_")
+                n>=car(lengths)
+            )
+            return(t)
+        )
+
+        when(and(
+                substring(layCell m-n n+1)==strcat("_" cell)
+                n>=cadr(lengths)
+            )
+            return(t)
+        )
+
+        return(nil)
+    )
+)
+
+; Schematic instance inst is of layout cell layCell: same cell name; for a
+; bundle (flLayoutUnit) its unit cell only; else for a block the longest
+; name variant (blk_gen <- blk_gen_xxx, xxx_blk_gen; not blk <-
+; blk_gen_xxx when blk_gen exists).
+procedure(flSchCellMatch(inst layCell)
+    prog((cell unit)
+        cell=inst~>cellName
+        unless(stringp(cell) && stringp(layCell) return(nil))
+        when(cell==layCell return(t))
+
+        ; Bundle: the layout block is copies of one cell; only that cell.
+        unit=flLayCellUnits[layCell]
+        when(stringp(unit)
+            return(cell==unit)
+        )
+
+        unless(flCellVariantP(cell layCell inst~>libName)
             return(nil)
         )
 
@@ -5725,24 +5719,11 @@ procedure(flTraceNet(cv path name ownerBBox win index)
     )
 )
 
-; True when schematic cell `cell` is the cell of the saved layout labels
-; (same name, or the layout name is a variant: temp_blk_gen, blk_gen_u1).
-procedure(flLaySourceP(cell)
-    prog((src n m)
-        src=flLaySourceCell
-        unless(stringp(src) && stringp(cell) return(nil))
-        when(src==cell return(t))
-
-        n=strlen(cell)
-        m=strlen(src)
-
-        when(m>n+1
-            when(substring(src 1 n+1)==strcat(cell "_") return(t))
-            when(substring(src m-n n+1)==strcat("_" cell) return(t))
-        )
-
-        return(nil)
-    )
+; True when schematic cell `cell` (library lib) is the cell of the saved
+; layout labels: same name, or the longest name variant (temp_blk_gen,
+; blk_gen_u1 -> blk_gen; not blk when blk_gen exists).
+procedure(flLaySourceP(cell @optional lib)
+    flCellVariantP(cell flLaySourceCell lib)
 )
 
 ; True when schematic `cv` is, or contains below it, the schematic of the
@@ -5755,7 +5736,7 @@ procedure(flHasLaySource(cv stack)
         when(state=='yes return(t))
         when(state return(nil))
 
-        when(flLaySourceP(cv~>cellName)
+        when(flLaySourceP(cv~>cellName cv~>libName)
             flLaySourceTable[key]='yes
             return(t)
         )
@@ -5874,6 +5855,45 @@ procedure(flAllTopFound()
     )
 )
 
+; L2S: wires of net `name` in schematic cv are added to the selection.
+; A bus bit (BUS<0>) whose wires belong to the bus net adds nothing.
+procedure(flAddNetSelect(cv name)
+    prog((r net added)
+        r=errset(dbFindNetByName(cv name) nil)
+        net=if(r then car(r) else nil)
+        unless(net return(nil))
+
+        r=errset(net~>figs nil)
+
+        foreach(fig if(r then car(r) else nil)
+            when(member(fig~>objType list("line" "path"))
+                unless(member(fig flCellSelected)
+                    flCellSelected=cons(fig flCellSelected)
+                    added=t
+                )
+            )
+        )
+
+        when(added
+            flSelNets=cons(name flSelNets)
+        )
+
+        return(added)
+    )
+)
+
+; Search by name because the saved layout cell is not below the opened
+; cell: the match may be another signal or device, so its path is given.
+procedure(flByNameNote(path name)
+    when(flByName
+        flNote(sprintf(nil
+            "[L2S] %s: found by name at %s (label saved in %s layout, which is not below here)"
+            name flJoin(path name) flLaySourceCell
+        ))
+    )
+    t
+)
+
 procedure(flWalkSchematic(cv path ownerBBox depth stack win)
     prog((key index r sig found hs bb child members unsupported skip)
         ; Time limit: stop walking; nets probed so far stay.
@@ -5895,15 +5915,16 @@ procedure(flWalkSchematic(cv path ownerBBox depth stack win)
         index=0
 
         foreach(name flLayTargets
-            ; Found in the searched cell: lower cells are reached by the
-            ; connectivity trace, not by name (same-name nets there are
-            ; other signals).
+            ; Found in the searched cell (net or instance): lower cells are
+            ; reached by the connectivity trace, not by name (same-name
+            ; nets or instances there are other signals or devices).
             ; Not in the searched cell: below it only the schematic of the
             ; layout cell the label was saved in (first pass), so same-name
             ; nets of other cells are not used.
             skip=or(
+                and(depth==0 flLaySkipTop)
                 and(depth>0 flTopFound[name])
-                and(depth>0 flLayRestrict !flLaySourceP(cv~>cellName))
+                and(depth>0 flLayRestrict !flLaySourceP(cv~>cellName cv~>libName))
             )
             r=if(skip then nil else errset(dbFindSigByName(cv name) nil))
             sig=if(r then car(r) else nil)
@@ -5913,6 +5934,11 @@ procedure(flWalkSchematic(cv path ownerBBox depth stack win)
             if(sig then
                 found=t
                 flMarkFound(name)
+                flByNameNote(path name)
+
+                when(and(depth==0 flL2SSelect)
+                    flAddNetSelect(cv name)
+                )
 
                 when(depth==0
                     flTopFound[name]=t
@@ -5930,7 +5956,7 @@ procedure(flWalkSchematic(cv path ownerBBox depth stack win)
                 when(
                     and(
                         flFollowNetcons
-                        or(depth==0 and(flLayRestrict flLaySourceP(cv~>cellName)))
+                        or(depth==0 and(flLayRestrict flLaySourceP(cv~>cellName cv~>libName)))
                     )
 
                     flTraceNet(cv path name ownerBBox win index)
@@ -5944,6 +5970,19 @@ procedure(flWalkSchematic(cv path ownerBBox depth stack win)
 
                         found=t
                         flMarkFound(name)
+                        flByNameNote(path name)
+
+                        when(and(depth==0 flL2SSelect)
+                            unless(member(inst flCellSelected)
+                                flCellSelected=cons(inst flCellSelected)
+                            )
+                        )
+
+                        ; Found here: same-name instances in lower cells
+                        ; are other devices and are not searched.
+                        when(depth==0
+                            flTopFound[name]=t
+                        )
 
                         when(
                             flProbe(
@@ -6009,7 +6048,7 @@ procedure(flWalkSchematic(cv path ownerBBox depth stack win)
             and(
                 flBottomMode
                 !and(depth==0 flAllTopFound())
-                !and(depth>0 flLayRestrict flLaySourceP(cv~>cellName))
+                !and(depth>0 flLayRestrict flLaySourceP(cv~>cellName cv~>libName))
             )
 
             foreach(inst cv~>instances
@@ -6190,13 +6229,23 @@ procedure(flFinishReport(direction)
                 else
                     ""
                 )
-                if(flSelInstCount>0 then
-                    sprintf(nil "%d instance%s selected, "
-                        flSelInstCount
-                        if(flSelInstCount==1 then "" else "s")
+                strcat(
+                    if(flSelInstCount>0 then
+                        sprintf(nil "%d instance%s selected, "
+                            flSelInstCount
+                            if(flSelInstCount==1 then "" else "s")
+                        )
+                    else
+                        ""
                     )
-                else
-                    ""
+                    if(flSelNets then
+                        sprintf(nil "%d net%s selected, "
+                            length(flSelNets)
+                            if(length(flSelNets)==1 then "" else "s")
+                        )
+                    else
+                        ""
+                    )
                 )
                 cond(
                     (flMatches>0
@@ -6324,10 +6373,11 @@ procedure(flRun(cv direction)
           flTraversalLimited flEIP flSearchWindow flDisplayCV
           flKindTable flMarkScale flLabelOnlyMarks flAlerts flAlertCount
           flKnownLabels flCurrentSchInsts flRootCV flDetails
-          flSelLabelCount flSelInstCount flSoftAlerts flSoftCount
+          flSelLabelCount flSelInstCount flSoftAlerts flSoftCount flSelNets
           flCellSelects flCellTargets flBlockSkips
           flDisplayPath flTraceSeen flTraceCount flTraceLimited flProbeSeen
           flTopFound flSkipNames flCellBelow flSourceMasters flLayRestrict
+          flLaySkipTop flByName
           allTargets flLaySourceTable flLayMismatch timeWas hint
           flStartTime flTimeTicks flLastElapsed flTimeStopped flHardStopped
           flReachTable flMatchCache flGroupMemo flCellSelected flBoxSeen
@@ -6356,6 +6406,7 @@ procedure(flRun(cv direction)
         flAlertCount=0
         flSelLabelCount=0
         flSelInstCount=0
+        flSelNets=nil
         flSoftCount=0
         flCellSelects=0
         flBlockSkips=0
@@ -6367,6 +6418,7 @@ procedure(flRun(cv direction)
         flTraceCount=0
         flTopFound=makeTable('flTopFound nil)
         flLaySourceTable=makeTable('flLaySourceTable nil)
+        flVariantCache=makeTable('flVariantCache nil)
         flCellsBelowTable=makeTable('flCellsBelowTable nil)
         flPinGroupMemo=makeTable('flPinGroupMemo nil)
         flBoxSeen=makeTable('flBoxSeen nil)
@@ -6445,12 +6497,22 @@ procedure(flRun(cv direction)
                 flLayRestrict=and(
                     flBottomMode
                     flLaySourceCell
-                    !flLaySourceP(cv~>cellName)
+                    !flLaySourceP(cv~>cellName cv~>libName)
                 )
+
+                ; Opened above the saved layout cell: the label belongs to
+                ; that cell, so same names at this level are not used.
+                flLaySkipTop=and(
+                    flLayRestrict
+                    car(errset(flHasLaySource(cv nil) nil))
+                )
+                flByName=nil
 
                 flWalkSchematic(
                     cv path nil 0 nil win
                 )
+
+                flLaySkipTop=nil
 
                 ; The saved layout cell's schematic is below here but has
                 ; no such net: the label does not match the schematic. Said
@@ -6477,7 +6539,7 @@ procedure(flRun(cv direction)
                             flZeroTargets=flZeroTargets+1
 
                             flSoftAlert(sprintf(nil
-                                "[L2S] %s: not a net in schematic %s (label saved in %s layout) - check the label%s"
+                                "[L2S] %s: not a net or instance in schematic %s (label saved in %s layout) - check the label%s"
                                 name flLaySourceCell flLaySourceCell
                                 flNetHintText(name hint)
                             ))
@@ -6500,9 +6562,13 @@ procedure(flRun(cv direction)
                     flLayTargets=reverse(flLayTargets)
 
                     when(flLayTargets
+                        flByName=t
+
                         flWalkSchematic(
                             cv path nil 0 nil win
                         )
+
+                        flByName=nil
                     )
 
                     flLayTargets=allTargets
@@ -6511,24 +6577,32 @@ procedure(flRun(cv direction)
                 ; Layout instances / mosaics saved by cell name.
                 when(flLayCellTargets
                     flWalkCells(cv path nil 0 nil win)
+                )
 
-                    ; Only the found blocks stay selected.
-                    when(flCellSelected
-                        unless(errset(geDeselectAll(win) nil)
-                            errset(geDeselectAllFig(cv) nil)
-                        )
-
-                        foreach(fig flCellSelected
-                            errset(geSelectFig(fig) nil)
-                            flSelectionRecords=cons(
-                                list('L2S fig)
-                                flSelectionRecords
-                            )
-                        )
-
-                        flSelLabelCount=0
-                        flSelInstCount=length(flCellSelected)
+                ; Only the found objects of this cell stay selected:
+                ; instances, blocks and net wires.
+                when(flCellSelected
+                    unless(errset(geDeselectAll(win) nil)
+                        errset(geDeselectAllFig(cv) nil)
                     )
+
+                    flSelInstCount=0
+
+                    foreach(fig reverse(flCellSelected)
+                        errset(geSelectFig(fig) nil)
+                        flSelectionRecords=cons(
+                            list('L2S fig)
+                            flSelectionRecords
+                        )
+
+                        ; Instances and mosaics; net wires are counted
+                        ; as nets.
+                        unless(member(fig~>objType list("line" "path"))
+                            flSelInstCount=flSelInstCount+1
+                        )
+                    )
+
+                    flSelLabelCount=0
                 )
             )
             t
@@ -6684,6 +6758,73 @@ procedure(clearFindMarks()
     t
 )
 
+; Mode popup: modeless, closes by itself; separate from the summary
+; window, so an open summary stays.
+; serial: close only that popup (timer); nil: whichever is open.
+procedure(flCloseModePopup(@optional serial)
+    prog(()
+        unless(
+            flModeOpen && flModeBox &&
+            (!serial || serial==flModeSerial)
+
+            return(t)
+        )
+
+        flModeOpen=nil
+
+        errset(
+            evalstring(sprintf(nil "hiDBoxOK(%s)" get_pname(flModeBox)))
+            nil
+        )
+
+        return(t)
+    )
+)
+
+procedure(flShowModePopup(text)
+    prog((r name)
+        flCloseModePopup()
+
+        unless(numberp(flModeCloseSeconds) && flModeCloseSeconds>0
+            return(nil)
+        )
+
+        flModeSerial=flModeSerial+1
+        name=stringToSymbol(
+            sprintf(nil "flFinderMode%d" flModeSerial)
+        )
+
+        r=errset(
+            hiDisplayAppDBox(
+                ?name name
+                ?dboxBanner "Finder mode"
+                ?dboxText text
+                ?dialogType hicInformationDialog
+                ?dialogStyle 'modeless
+                ?buttonLayout 'Close
+            )
+            nil
+        )
+
+        ; No modal fallback: a popup that must be closed by hand would
+        ; get in the way. The CIW line is enough.
+        unless(r return(nil))
+
+        flModeBox=name
+        flModeOpen=t
+
+        errset(
+            hiRegTimer(
+                sprintf(nil "flCloseModePopup(%d)" flModeSerial)
+                max(1 fix(flModeCloseSeconds*10))
+            )
+            nil
+        )
+
+        return(t)
+    )
+)
+
 procedure(Toggle_current_or_current_to_bottom()
     flBottomMode=!flBottomMode
     flSchTargets=nil
@@ -6698,37 +6839,45 @@ procedure(Toggle_current_or_current_to_bottom()
         flModeName()
     )
 
+    flShowModePopup(sprintf(nil
+        "mode=%s\nCapture source names again."
+        flModeName()
+    ))
+
     flBottomMode
 )
 
-; Default bindkeys. Set flSetBindKeys=nil before load() to skip them.
-;   KP_1  findSchLay()      capture in schematic / search in layout
-;   KP_3  findLaySch()      capture in layout / probe in schematic
-;   KP_Decimal  clearFindMarks()  keypad dot (KP_Delete when NumLock is off)
-;   KP_2  Toggle CURRENT / CURRENT TO BOTTOM
-unless(boundp('flSetBindKeys) flSetBindKeys=t)
+; ======================================================================
+; KEY SETTINGS - START
+; ----------------------------------------------------------------------
+; To use your own keys instead: put ; at the start of each
+; hiSetBindKey line below, then set the keys in your own file.
+; ======================================================================
 
-when(flSetBindKeys
-    foreach(app list("Schematics" "Layout")
-        errset(hiSetBindKey(app "<Key>KP_1" "findSchLay()") nil)
-        errset(hiSetBindKey(app "<Key>KP_3" "findLaySch()") nil)
-        errset(hiSetBindKey(app "<Key>KP_Decimal" "clearFindMarks()") nil)
-        errset(hiSetBindKey(app "<Key>KP_Delete" "clearFindMarks()") nil)
-        errset(
-            hiSetBindKey(app "<Key>KP_2" "Toggle_current_or_current_to_bottom()")
-            nil
-        )
-    )
+; Keypad 1: save in schematic -> find in layout
+hiSetBindKey("Schematics"   "<Key>KP_1"         "findSchLay()")
+hiSetBindKey("Layout"       "<Key>KP_1"         "findSchLay()")
 
-)
+; Keypad 3: save in layout -> find in schematic
+hiSetBindKey("Schematics"   "<Key>KP_3"         "findLaySch()")
+hiSetBindKey("Layout"       "<Key>KP_3"         "findLaySch()")
+
+; Keypad 2: mode CURRENT / CURRENT TO BOTTOM
+hiSetBindKey("Schematics"   "<Key>KP_2"         "Toggle_current_or_current_to_bottom()")
+hiSetBindKey("Layout"       "<Key>KP_2"         "Toggle_current_or_current_to_bottom()")
+
+; Keypad dot: clear Finder marks (KP_Delete = keypad dot, NumLock off)
+hiSetBindKey("Schematics"   "<Key>KP_Decimal"   "clearFindMarks()")
+hiSetBindKey("Layout"       "<Key>KP_Decimal"   "clearFindMarks()")
+hiSetBindKey("Schematics"   "<Key>KP_Delete"    "clearFindMarks()")
+hiSetBindKey("Layout"       "<Key>KP_Delete"    "clearFindMarks()")
+
+; ======================================================================
+; KEY SETTINGS - END
+; ======================================================================
 
 printf(
-    "[FINDER] Loaded %s; mode=%s%s\n"
+    "[FINDER] Loaded %s; mode=%s\n"
     flVersion
     flModeName()
-    if(flSetBindKeys then
-        "; keys KP_1 S2L, KP_3 L2S, KP_Decimal clear, KP_2 mode"
-    else
-        ""
-    )
 )
